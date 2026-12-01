@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Shape assessment</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+/* Stimuli must look identical for every child, so the page is locked to one
+   light palette rather than following the iPad's dark mode. */
+:root {
+  color-scheme: light;
+  --bg: #eef1f4; --card: #ffffff; --ink: #22262b; --muted: #646b74; --line: #d3d9e0;
+  --select: #1f6fd1; --adult: #fafbfc;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  overflow: hidden; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
+}
+body { padding: env(safe-area-inset-top, 0) env(safe-area-inset-right, 0) env(safe-area-inset-bottom, 0) env(safe-area-inset-left, 0); }
+#app { height: 100%; display: flex; flex-direction: column; }
+.screen { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+.script { padding: 12px 20px; font-size: 17px; line-height: 1.35; color: var(--muted); background: var(--adult); border-bottom: 1px solid var(--line); }
+.script .say { color: var(--ink); font-weight: 600; margin-right: 6px; }
+.stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.2vh; padding: 2vh 3vw; min-height: 0; }
+.grid { display: grid; justify-content: center; align-content: center; }
+
+.card { position: relative; background: var(--card); border: 3px solid var(--line); border-radius: 18px; display: flex; align-items: center; justify-content: center; padding: 7%; transition: transform .08s ease, border-color .12s ease, box-shadow .12s ease; }
+.card svg { width: 100%; height: 100%; display: block; pointer-events: none; overflow: visible; }
+.card.press { transform: scale(.95); }
+.card.selected { border-color: var(--select); box-shadow: 0 0 0 6px rgba(31,111,209,.25); }
+
+.pick-row { display: flex; justify-content: center; align-items: center; }
+.card.art { padding: 10px; }
+.card.art img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; }
+.scene { display: block; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); touch-action: none; }
+.item .halo { visibility: hidden; }
+.item.sel .halo { visibility: visible; }
+.mark { fill: rgba(31,111,209,.22); stroke: var(--select); stroke-width: 3; vector-effect: non-scaling-stroke; }
+
+/* Naming: adult records the child's spoken answer */
+.resp-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; padding: 0 16px; }
+.resp { font: inherit; font-size: 22px; padding: 15px 24px; min-width: 150px; border-radius: 14px; border: 2px solid var(--line); background: #fff; color: var(--ink); }
+.resp.minor { font-size: 17px; color: var(--muted); min-width: 130px; padding: 11px 18px; }
+.resp.on { border-color: var(--select); background: #e8f0fb; font-weight: 600; color: var(--ink); }
+
+/* Adult controls: press-and-hold so a child's stray tap does nothing */
+.controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px 14px; }
+.controls .right { display: flex; gap: 12px; }
+.hold { position: relative; overflow: hidden; font: inherit; font-size: 15px; color: var(--muted); background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px 18px; min-width: 150px; }
+.hold .fill { position: absolute; inset: 0; background: rgba(31,111,209,.2); transform: scaleX(0); transform-origin: left; }
+.hold.holding .fill { transform: scaleX(1); transition: transform var(--hold-ms) linear; }
+.hold span { position: relative; }
+.hold.primary { color: var(--ink); font-weight: 600; }
+
+.panel { margin: auto; width: min(92vw, 640px); background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 26px 30px; }
+.panel h1 { font-size: 26px; margin: 0 0 6px; font-weight: 650; }
+.panel p { color: var(--muted); line-height: 1.45; margin: 0 0 18px; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.field label { font-size: 15px; color: var(--muted); }
+.field input { font: inherit; font-size: 19px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; -webkit-user-select: text; user-select: text; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.btn { font: inherit; font-size: 18px; font-weight: 600; padding: 13px 20px; border-radius: 12px; border: 0; background: var(--select); color: #fff; }
+.btn.quiet { background: #fff; color: var(--ink); border: 1px solid var(--line); font-weight: 500; }
+.btn.sm { font-size: 15px; padding: 10px 14px; }
+.small { font-size: 14px; color: var(--muted); }
+.readaloud-label { font-size: 15px; color: var(--muted); margin-bottom: 8px; }
+.readaloud { font-size: 24px; line-height: 1.5; margin: 0 0 18px; }
+.demo { display: flex; gap: 16px; justify-content: center; }
+.demo .card { width: 110px; height: 110px; }
+.done-child { text-align: center; font-family: ui-rounded, -apple-system, sans-serif; font-size: 54px; font-weight: 700; margin: 3vh 0 1vh; }
+.error { color: #b3261e; font-size: 15px; min-height: 1.2em; }
+
+.editbar { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 16px; background: var(--adult); border-bottom: 1px solid var(--line); align-items: center; }
+.editbar select { font: inherit; font-size: 15px; padding: 9px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+textarea.code { width: 100%; height: 42vh; font: 13px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 10px; padding: 10px; -webkit-user-select: text; user-select: text; }
+
+@media (prefers-reduced-motion: reduce) { .card, .hold .fill { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* =====================================================================
+   1. STUDY CONFIGURATION — edit this section to change the assessment
+   ---------------------------------------------------------------------
+   Item specs: 'shape_name' or { s: 'shape_name', rot: degrees, scale: 0-1,
+   fill: colour name or hex, pattern: 'stripes' | 'dots' | 'waves',
+   kind: 'typical' | 'atypical' to override how a target is coded, e.g. a rotated one }.
+   target: the shape category (or list of categories) that counts as correct.
+   ===================================================================== */
+const COLORS = { yellow: '#f2c14e', blue: '#6b9be0', red: '#e2665c', green: '#68bd7c', purple: '#a184d9', orange: '#ef9a48' };
+
+const STUDY = {
+  name: 'shape-perception-v2',
+  version: '2026-12-02a',  // change whenever you edit the task; shown on the setup screen and saved with every trial
+  outline: { stroke: '#22262b', strokeWidth: 4 },  // outline thickness in screen pixels, same at every size
+  holdMs: 700,                                     // how long the adult holds a control button
+  // Select-all screens scatter shapes over the screen. fixed: true gives every child the
+  // same layout (seeded by trial id); false makes a new layout per child (seed is logged).
+  layout: { fixed: true, seed: 2026 },
+  naming: { labels: ['square', 'rectangle', 'triangle', 'circle'], extra: ['other word', 'no answer'] },
+
+  // PARALLEL FORMS. Wherever a trial differs between forms, give { A: ..., B: ... } instead of
+  // a single value (works for item, items, scene, script, target and a block's demo).
+  // Each child gets one form at pre-test and the other at post-test (see formAssignment).
+  formAssignment: { seed: 'shape-forms-2026' },
+  blocks: [
+    {
+      id: 'naming',
+      instructions: 'I’m going to show you some shapes. Can you tell me the name of each one?',
+      trials: [
+        // Typical prototypes are the same in both forms: this is a check that the names are known
+        { type: 'naming', id: 'name_square',   item: 'square' },
+        { type: 'naming', id: 'name_triangle', item: 'tri_eq' },
+        { type: 'naming', id: 'name_circle',   item: 'circle' },
+        { type: 'naming', id: 'name_rect',     item: 'rect' },
+        // Atypical exemplars differ between forms; delete these four if you only want the typical check
+        { type: 'naming', id: 'name_tri_atyp',  item: { A: { s: 'tri_scalene', rot: 40 },    B: { s: 'tri_obtuse', rot: 200 } } },
+        { type: 'naming', id: 'name_sq_atyp',   item: { A: { s: 'square', rot: 45 },         B: { s: 'square', rot: 30, scale: 0.75 } } },
+        { type: 'naming', id: 'name_rect_atyp', item: { A: { s: 'rect_long', rot: 90 },      B: { s: 'rect_long', rot: -35 } } },
+        { type: 'naming', id: 'name_circ_atyp', item: { A: { s: 'circle', scale: 0.6, fill: 'blue' }, B: { s: 'circle', scale: 0.45, fill: 'red' } } },
+      ],
+    },
+    {
+      id: 'select_practice', practice: true,
+      instructions: 'Now we’re going to play a finding game. Touch <b>all the stars</b>. If you touch one by mistake, touch it again to take it back. Tell me when you’re finished.',
+      trials: [
+        { type: 'selectAll', id: 'practice_stars', script: 'Touch all the stars. Tell me when you’re done.', target: 'star',
+          items: {
+            A: [{ s: 'star', fill: 'yellow' }, { s: 'star', fill: 'blue', scale: 0.7, rot: 20, pattern: 'stripes' }, { s: 'star', rot: -15 },
+                { s: 'heart', fill: 'red' }, { s: 'heart', fill: 'purple', scale: 0.75, pattern: 'dots' }, { s: 'cross', fill: 'green' }],
+            B: [{ s: 'star', fill: 'green' }, { s: 'star', fill: 'red', scale: 0.75, rot: -20, pattern: 'stripes' }, { s: 'star', rot: 10 },
+                { s: 'heart', fill: 'blue' }, { s: 'heart', fill: 'yellow', scale: 0.75, pattern: 'dots' }, { s: 'cross', fill: 'purple' }],
+          } },
+      ],
+    },
+    {
+      id: 'select_all',
+      instructions: 'Let’s find some more shapes. Look carefully at all of them before you touch.',
+      // Each screen: targets, near-misses, and shapes from the other categories.
+      // Fills, textures and plain outlines are spread across all three, so none is a cue.
+      // Form B matches form A item-for-item in kind, count and fill style, with different shapes,
+      // angles and colours. nm: true marks a near-miss the library would otherwise code as 'other'.
+      trials: [
+        { type: 'selectAll', id: 'sa_triangles', script: 'Touch all the triangles. Tell me when you’re done.', target: 'triangle',
+          items: {
+            A: [
+              { s: 'tri_eq', fill: 'red' }, { s: 'tri_eq', rot: 180, fill: 'blue', pattern: 'stripes', kind: 'atypical' }, { s: 'tri_scalene', rot: 20 },
+              { s: 'tri_right', rot: 215, scale: 0.7, fill: 'yellow', pattern: 'dots' }, { s: 'tri_skinny', rot: 20, fill: 'green' },
+              { s: 'tri_obtuse', rot: 160, fill: 'purple', pattern: 'waves' },
+              'tri_open', { s: 'tri_curved', rot: 30, fill: 'orange' }, { s: 'tri_rounded', fill: 'green', pattern: 'stripes' }, { s: 'tri_cut', rot: -15 },
+              { s: 'square', rot: 15, fill: 'yellow' }, { s: 'rect', rot: -20, fill: 'red', pattern: 'dots' }, { s: 'circle', scale: 0.7 },
+              { s: 'oval', rot: 30, fill: 'purple' }, { s: 'trapezoid', fill: 'orange', pattern: 'waves' },
+            ],
+            B: [
+              { s: 'tri_eq', scale: 0.85, fill: 'blue' }, { s: 'tri_eq', rot: 90, fill: 'yellow', pattern: 'dots', kind: 'atypical' }, { s: 'tri_right', rot: 60 },
+              { s: 'tri_scalene', rot: 200, scale: 0.75, fill: 'green', pattern: 'stripes' }, { s: 'tri_skinny', rot: -40, fill: 'red' },
+              { s: 'tri_wide', rot: 150, fill: 'orange', pattern: 'waves' },
+              { s: 'tri_open', rot: 120 }, { s: 'tri_curved', rot: 200, fill: 'blue' }, { s: 'tri_rounded', rot: 180, fill: 'purple', pattern: 'dots' }, { s: 'tri_cut', rot: 90 },
+              { s: 'square', rot: -10, fill: 'red' }, { s: 'rect', rot: 70, fill: 'green', pattern: 'stripes' }, { s: 'circle', scale: 0.65 },
+              { s: 'oval', rot: -40, fill: 'yellow' }, { s: 'pentagon', fill: 'purple', pattern: 'waves' },
+            ],
+          } },
+        { type: 'selectAll', id: 'sa_rectangles', script: 'Touch all the rectangles. Tell me when you’re done.', target: 'rectangle',
+          items: {
+            A: [
+              { s: 'rect', fill: 'blue' }, { s: 'rect', rot: 90, fill: 'yellow', pattern: 'dots', kind: 'atypical' }, { s: 'rect_long', rot: 35, scale: 0.8 },
+              { s: 'rect_near_sq', rot: 10, fill: 'red', pattern: 'waves' }, { s: 'rect', rot: 120, scale: 0.65, fill: 'green', kind: 'atypical' },
+              { s: 'rect_long', rot: 90, scale: 0.7, fill: 'purple', pattern: 'stripes' },
+              { s: 'parallelogram', fill: 'orange' }, { s: 'rect_rounded', rot: -25, fill: 'blue', pattern: 'stripes' }, 'rect_open',
+              { s: 'rect_cut', fill: 'green', pattern: 'dots' }, { s: 'quad_irregular', rot: 15 },
+              { s: 'tri_eq', rot: 40, fill: 'yellow' }, { s: 'tri_right', fill: 'red', pattern: 'stripes' },
+              { s: 'circle', scale: 0.75, fill: 'purple', pattern: 'waves' }, { s: 'oval' },
+            ],
+            B: [
+              { s: 'rect', scale: 0.85, fill: 'red' }, { s: 'rect', rot: -70, fill: 'green', pattern: 'dots', kind: 'atypical' }, { s: 'rect_long', rot: -20, scale: 0.85 },
+              { s: 'rect_near_sq', rot: -30, fill: 'blue', pattern: 'waves' }, { s: 'rect', rot: 45, scale: 0.7, fill: 'yellow', kind: 'atypical' },
+              { s: 'rect_long', rot: 110, scale: 0.75, fill: 'orange', pattern: 'stripes' },
+              { s: 'parallelogram', rot: 90, fill: 'purple' }, { s: 'rect_rounded', rot: 30, fill: 'yellow', pattern: 'stripes' }, { s: 'rect_open', rot: 180 },
+              { s: 'rect_cut', rot: -60, fill: 'blue', pattern: 'dots' }, { s: 'quad_irregular', rot: -75 },
+              { s: 'tri_eq', rot: -20, fill: 'green' }, { s: 'tri_obtuse', fill: 'blue', pattern: 'stripes' },
+              { s: 'circle', scale: 0.7, fill: 'red', pattern: 'waves' }, { s: 'oval', rot: 90 },
+            ],
+          } },
+        { type: 'selectAll', id: 'sa_squares', script: 'Touch all the squares. Tell me when you’re done.', target: 'square',
+          items: {
+            A: [
+              { s: 'square', fill: 'yellow' }, { s: 'square', rot: 45, fill: 'blue', pattern: 'stripes', kind: 'atypical' }, { s: 'square', scale: 0.55, fill: 'red', pattern: 'dots' },
+              { s: 'square', rot: 20, kind: 'atypical' }, { s: 'square', rot: 70, scale: 0.8, fill: 'purple', pattern: 'waves', kind: 'atypical' },
+              { s: 'rhombus', fill: 'blue', nm: true }, { s: 'rect_near_sq', fill: 'yellow', pattern: 'stripes', nm: true }, { s: 'sq_rounded', fill: 'green' },
+              'sq_open', { s: 'sq_sheared', fill: 'red', pattern: 'waves' }, { s: 'sq_curved', fill: 'orange' },
+              { s: 'tri_eq', rot: -30, fill: 'green', pattern: 'dots' }, { s: 'circle', scale: 0.7 }, { s: 'rect_long', rot: 60, fill: 'purple' },
+              { s: 'hexagon', fill: 'orange', pattern: 'stripes' },
+            ],
+            B: [
+              { s: 'square', scale: 0.8, fill: 'green' }, { s: 'square', rot: 45, scale: 0.7, fill: 'red', pattern: 'stripes', kind: 'atypical' }, { s: 'square', scale: 0.5, fill: 'blue', pattern: 'dots' },
+              { s: 'square', rot: -25, kind: 'atypical' }, { s: 'square', rot: 15, fill: 'orange', pattern: 'waves', kind: 'atypical' },
+              { s: 'rhombus', rot: 90, fill: 'yellow', nm: true }, { s: 'rect_near_sq', rot: 90, fill: 'purple', pattern: 'stripes', nm: true }, { s: 'sq_rounded', rot: 20, fill: 'blue' },
+              { s: 'sq_open', rot: 180 }, { s: 'sq_sheared', rot: 90, fill: 'green', pattern: 'waves' }, { s: 'sq_curved', rot: 180, fill: 'red' },
+              { s: 'tri_scalene', fill: 'purple', pattern: 'dots' }, { s: 'oval', scale: 0.7 }, { s: 'rect', rot: 20, fill: 'yellow' },
+              { s: 'pentagon', fill: 'blue', pattern: 'stripes' },
+            ],
+          } },
+        { type: 'selectAll', id: 'sa_circles', script: 'Touch all the circles. Tell me when you’re done.', target: 'circle',
+          // no dot texture on this screen: the dots are themselves circles
+          items: {
+            A: [
+              { s: 'circle', fill: 'red' }, { s: 'circle', scale: 0.5, fill: 'blue' }, { s: 'circle', scale: 0.75, fill: 'yellow', pattern: 'stripes' },
+              { s: 'circle', scale: 0.9 }, { s: 'circle', scale: 0.6, fill: 'green', pattern: 'waves' },
+              { s: 'oval_near', fill: 'blue', pattern: 'waves' }, { s: 'oval_thin', rot: 90, fill: 'green' }, { s: 'egg', fill: 'orange' },
+              { s: 'semicircle', rot: -20, fill: 'purple', pattern: 'stripes' }, 'arc', { s: 'dodecagon', fill: 'yellow' },
+              { s: 'squircle', fill: 'red', pattern: 'stripes' },
+              { s: 'tri_eq', rot: 15, fill: 'purple' }, { s: 'square', rot: 30 }, { s: 'rect', rot: -10, fill: 'blue', pattern: 'stripes' },
+            ],
+            B: [
+              { s: 'circle', scale: 0.85, fill: 'blue' }, { s: 'circle', scale: 0.55, fill: 'yellow' }, { s: 'circle', scale: 0.7, fill: 'purple', pattern: 'stripes' },
+              { s: 'circle', scale: 0.75 }, { s: 'circle', fill: 'orange', pattern: 'waves' },
+              { s: 'oval_near', rot: 90, fill: 'red', pattern: 'waves' }, { s: 'oval_thin', rot: 30, fill: 'yellow' }, { s: 'egg', rot: 180, fill: 'green' },
+              { s: 'semicircle', rot: 160, fill: 'blue', pattern: 'stripes' }, { s: 'arc', rot: 180 }, { s: 'dodecagon', fill: 'purple' },
+              { s: 'squircle', rot: 45, fill: 'orange', pattern: 'stripes' },
+              { s: 'tri_right', fill: 'red' }, { s: 'rect', rot: 50 }, { s: 'square', fill: 'green', pattern: 'stripes' },
+            ],
+          } },
+      ],
+    },
+    {
+      id: 'embedded',
+      instructions: 'Now the shapes are hiding inside pictures. Look carefully and touch the shapes I ask for. Touch a spot again to take it back.',
+      trials: [
+        // level: easy = separate parts in different colours; medium = abutting, one colour;
+        // hard = shapes formed by crossing or continuing lines. Form B pictures are mirrored,
+        // flipped or turned versions of form A, recoloured, so difficulty is matched.
+        { type: 'findInScene', id: 'emb_house_tri',   level: 'easy',   scene: { A: 'house', B: 'house_b' },     target: 'triangle', script: 'Touch all the triangles in this picture.' },
+        { type: 'findInScene', id: 'emb_house_circ',  level: 'easy',   scene: { A: 'house', B: 'house_b' },     target: 'circle',   script: 'Touch all the circles in this picture.' },
+        { type: 'findInScene', id: 'emb_boat_tri',    level: 'easy',   scene: { A: 'boat', B: 'boat_b' },       target: 'triangle', script: 'Touch all the triangles in this picture.' },
+        { type: 'findInScene', id: 'emb_rocket_tri',  level: 'medium', scene: { A: 'rocket', B: 'rocket_b' },   target: 'triangle', script: 'Touch all the triangles in this picture.' },
+        { type: 'findInScene', id: 'emb_tangram_tri', level: 'medium', scene: { A: 'tangram', B: 'tangram_b' }, target: 'triangle', script: 'Touch all the triangles you can find.' },
+        { type: 'findInScene', id: 'emb_tangram_sq',  level: 'medium', scene: { A: 'tangram', B: 'tangram_b' }, target: 'square',   script: 'Touch all the squares you can find.' },
+        { type: 'findInScene', id: 'emb_overlap_tri', level: 'hard',   scene: { A: 'overlap', B: 'overlap_b' }, target: 'triangle', script: 'Touch all the triangles you can find.' },
+        { type: 'findInScene', id: 'emb_lines_tri',   level: 'hard',   scene: { A: 'lines', B: 'lines_b' },     target: 'triangle', script: 'Touch all the triangles you can find.' },
+        { type: 'findInScene', id: 'emb_cross_sq',    level: 'hard',   scene: { A: 'cross', B: 'cross_b' },     target: 'square',   script: 'Touch all the squares you can find.' },
+      ],
+    },
+    {
+      id: 'scenes',
+      instructions: 'Here are some pictures of things you might see outside. Let’s find shapes in them!',
+      trials: [
+        { type: 'findInScene', id: 'scene_street_circ', scene: { A: 'street', B: 'street_b' }, target: 'circle',    script: 'Touch all the circles in this picture.' },
+        { type: 'findInScene', id: 'scene_street_rect', scene: { A: 'street', B: 'street_b' }, target: 'rectangle', script: 'Touch all the rectangles in this picture.' },
+        { type: 'findInScene', id: 'scene_street_tri',  scene: { A: 'street', B: 'street_b' }, target: 'triangle',  script: 'Touch all the triangles in this picture.' },
+        // Photo scenes: put the image in the stimuli folder and outline its regions with the
+        // scene region editor (setup screen), then add it to SCENES and a trial like:
+        // { type: 'findInScene', id: 'photo_kitchen_circ', scene: { A: 'kitchen', B: 'garden' }, target: 'circle', script: '...' },
+      ],
+    },
+    {
+      // ART RECOGNITION: post-test only. Three screens, each with 2 artworks from the tour and
+      // 2 new ones; the child touches all the ones they saw. Screen order and positions on each
+      // screen are random and logged. To change the artwork, replace the image in stimuli/ under
+      // the same file name, or edit the lists below.
+      id: 'art_recognition', phases: ['post'], shuffle: true,
+      instructions: 'Now let’s remember the art we saw at the gallery today! I’ll show you some pictures. Some are art we saw, and some are new. Touch <b>all the ones you saw</b>. If you change your mind, touch it again.',
+      trials: [
+        { type: 'pickImages', id: 'rec_practice', practice: true, script: 'Touch all the ones you saw in our shapes game. Tell me when you’re done.',
+          items: [{ id: 'star', seen: true, shape: { s: 'star', fill: 'yellow' } }, { id: 'heart', seen: true, shape: { s: 'heart', fill: 'red' } },
+                  { id: 'moon', seen: false, shape: { s: 'moon', fill: 'blue' } }, { id: 'drop', seen: false, shape: { s: 'drop', fill: 'green' } }] },
+        { type: 'pickImages', id: 'rec_sculpture', script: 'Touch all the ones you saw at the gallery. Tell me when you’re done.',
+          items: [{ id: 'kusama', seen: true, img: 'stimuli/artworks/kusama.jpg' }, { id: 'williams', seen: true, img: 'stimuli/artworks/williams.jpg' },
+                  { id: 'pukumani', seen: false, img: 'stimuli/new_artworks/pukumani.jpg' }, { id: 'barlow', seen: false, img: 'stimuli/new_artworks/barlow.jpg' }] },
+        { type: 'pickImages', id: 'rec_painting', script: 'Touch all the ones you saw at the gallery. Tell me when you’re done.',
+          items: [{ id: 'ken', seen: true, img: 'stimuli/artworks/ken.jpg' }, { id: 'olsen', seen: true, img: 'stimuli/artworks/olsen.jpg' },
+                  { id: 'cossington_smith', seen: false, img: 'stimuli/new_artworks/cossington_smith.jpg' }, { id: 'fox', seen: false, img: 'stimuli/new_artworks/fox.jpg' }] },
+        { type: 'pickImages', id: 'rec_mixed', script: 'Touch all the ones you saw at the gallery. Tell me when you’re done.',
+          items: [{ id: 'owen', seen: true, img: 'stimuli/artworks/owen.jpg' }, { id: 'unsworth', seen: true, img: 'stimuli/artworks/unsworth.jpg' },
+                  { id: 'hinder', seen: false, img: 'stimuli/new_artworks/hinder.jpg' }, { id: 'black', seen: false, img: 'stimuli/new_artworks/black.jpg' }] },
+      ],
+    },
+  ],
+};
+
+/* =====================================================================
+   2. SHAPE LIBRARY — drawn in a 100 x 100 box, centred, radius ~46,
+   so any rotation stays inside the card. cat = category used for
+   scoring; kind = typical / atypical / nearmiss / other.
+   ===================================================================== */
+function ngon(n, r = 47, rotDeg = -90) {
+  return Array.from({ length: n }, (_, i) => { const a = (rotDeg + 360 * i / n) * Math.PI / 180; return [50 + r * Math.cos(a), 50 + r * Math.sin(a)]; });
+}
+function N(pts, R = 46) { // centre on bounding box and fit inside radius R
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const k = R / Math.max(...pts.map(([x, y]) => Math.hypot(x - cx, y - cy)));
+  return pts.map(([x, y]) => [50 + (x - cx) * k, 50 + (y - cy) * k]);
+}
+function roundedPath(pts, r) {
+  const n = pts.length, toward = (p, q) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]), t = Math.min(r, d / 2) / d; return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; };
+  const f = p => p.map(v => v.toFixed(1)).join(' ');
+  return pts.map((p, i) => { const a = toward(p, pts[(i - 1 + n) % n]), b = toward(p, pts[(i + 1) % n]); return `${i ? 'L' : 'M'} ${f(a)} Q ${f(p)} ${f(b)}`; }).join(' ') + ' Z';
+}
+const box = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]];
+const TRI = N(ngon(3, 48)), SQ = N(box(100, 100)), RECT = N(box(92, 50));
+
+const SHAPES = {
+  // Triangles
+  tri_eq:        { cat: 'triangle', kind: 'typical',  poly: TRI },
+  tri_scalene:   { cat: 'triangle', kind: 'atypical', poly: N([[8, 82], [96, 64], [34, 12]]) },
+  tri_right:     { cat: 'triangle', kind: 'atypical', poly: N([[0, 0], [0, 100], [90, 100]]) },
+  tri_obtuse:    { cat: 'triangle', kind: 'atypical', poly: N([[0, 70], [100, 70], [25, 35]]) },
+  tri_skinny:    { cat: 'triangle', kind: 'atypical', poly: N([[50, 0], [62, 100], [38, 100]]) },
+  tri_wide:      { cat: 'triangle', kind: 'atypical', poly: N([[0, 30], [100, 30], [50, 0]]) },
+  tri_open:      { cat: 'not_triangle', kind: 'nearmiss', open: true, poly: N([[38.5, 26], [50, 6], [96, 86], [4, 86], [20.1, 58]]) }, // gap ~40% of one side
+  tri_curved:    { cat: 'not_triangle', kind: 'nearmiss', d: 'M 50 8 Q 100 40 94 84 L 6 84 Z' },
+  tri_rounded:   { cat: 'not_triangle', kind: 'nearmiss', d: roundedPath(TRI, 16) },
+  tri_cut:       { cat: 'quadrilateral', kind: 'nearmiss', poly: N([[42, 14], [58, 14], [96, 84], [4, 84]]) },
+  // Rectangles
+  rect:          { cat: 'rectangle', kind: 'typical',  poly: RECT },
+  rect_long:     { cat: 'rectangle', kind: 'atypical', poly: N(box(96, 22)) },
+  rect_near_sq:  { cat: 'rectangle', kind: 'atypical', poly: N(box(80, 62)) },
+  rect_rounded:  { cat: 'not_rectangle', kind: 'nearmiss', d: roundedPath(RECT, 12) },
+  rect_open:     { cat: 'not_rectangle', kind: 'nearmiss', open: true, poly: N([[40, 0], [0, 0], [0, 50], [92, 50], [92, 0], [66, 0]]) },
+  rect_cut:      { cat: 'pentagon', kind: 'nearmiss', poly: N([[0, 0], [76, 0], [92, 16], [92, 50], [0, 50]]) },
+  quad_irregular:{ cat: 'quadrilateral', kind: 'nearmiss', poly: N([[4, 8], [90, 0], [96, 56], [0, 48]]) },
+  parallelogram: { cat: 'parallelogram', kind: 'nearmiss', poly: N([[20, 0], [100, 0], [80, 46], [0, 46]]) },
+  // Squares
+  square:        { cat: 'square', kind: 'typical', poly: SQ },
+  sq_rounded:    { cat: 'not_square', kind: 'nearmiss', d: roundedPath(SQ, 12) },
+  sq_open:       { cat: 'not_square', kind: 'nearmiss', open: true, poly: N([[38, 0], [0, 0], [0, 100], [100, 100], [100, 0], [62, 0]]) },
+  sq_curved:     { cat: 'not_square', kind: 'nearmiss', d: 'M 17 17 L 83 17 Q 100 50 83 83 L 17 83 Z' },
+  sq_sheared:    { cat: 'parallelogram', kind: 'nearmiss', poly: N([[22, 0], [100, 0], [78, 78], [0, 78]]) },
+  rhombus:       { cat: 'rhombus', kind: 'other', poly: N([[50, 0], [80, 50], [50, 100], [20, 50]]) },
+  trapezoid:     { cat: 'trapezoid', kind: 'other', poly: N([[25, 0], [75, 0], [100, 52], [0, 52]]) },
+  // Circles
+  circle:        { cat: 'circle', kind: 'typical', ellipse: [44, 44] },
+  oval:          { cat: 'oval', kind: 'nearmiss', ellipse: [46, 30] },
+  oval_near:     { cat: 'oval', kind: 'nearmiss', ellipse: [45, 37] },
+  oval_thin:     { cat: 'oval', kind: 'nearmiss', ellipse: [46, 18] },
+  egg:           { cat: 'oval', kind: 'nearmiss', d: 'M 50 5 C 76 5 90 44 90 62 C 90 84 72 95 50 95 C 28 95 10 84 10 62 C 10 44 24 5 50 5 Z' },
+  semicircle:    { cat: 'semicircle', kind: 'nearmiss', d: 'M 6 72 A 44 44 0 0 1 94 72 Z' },
+  arc:           { cat: 'not_circle', kind: 'nearmiss', open: true, d: 'M 81 19 A 44 44 0 1 1 50 6' },
+  dodecagon:     { cat: 'dodecagon', kind: 'nearmiss', poly: N(ngon(12, 46)) },
+  squircle:      { cat: 'not_circle', kind: 'nearmiss', d: roundedPath(SQ, 26) },
+  // Other shapes
+  pentagon:      { cat: 'pentagon', kind: 'other', poly: N(ngon(5, 47)) },
+  hexagon:       { cat: 'hexagon', kind: 'other', poly: N(ngon(6, 47, 0)) },
+  star:          { cat: 'star', kind: 'typical', poly: N(Array.from({ length: 10 }, (_, i) => { const a = (-90 + 36 * i) * Math.PI / 180, r = i % 2 ? 20 : 48; return [50 + r * Math.cos(a), 50 + r * Math.sin(a)]; })) },
+  heart:         { cat: 'heart', kind: 'other', d: 'M 50 88 C 20 66 6 50 6 33 C 6 19 17 9 30 9 C 40 9 47 15 50 23 C 53 15 60 9 70 9 C 83 9 94 19 94 33 C 94 50 80 66 50 88 Z' },
+  drop:          { cat: 'drop', kind: 'other', d: 'M 50 4 C 62 26 84 46 84 64 C 84 84 68 96 50 96 C 32 96 16 84 16 64 C 16 46 38 26 50 4 Z' },
+  moon:          { cat: 'moon', kind: 'other', d: 'M 62 8 A 44 44 0 1 0 62 92 A 50 50 0 0 1 62 8 Z' },
+  cross:         { cat: 'cross', kind: 'other', poly: N([[35, 0], [65, 0], [65, 35], [100, 35], [100, 65], [65, 65], [65, 100], [35, 100], [35, 65], [0, 65], [0, 35], [35, 35]]) },
+};
+
+// Which target category each near-miss shape is a near-miss FOR. On any other
+// screen it is scored as an 'other' distractor. Add nm: true to an item to override.
+const NEAR_MISS_OF = {
+  triangle:  ['tri_open', 'tri_curved', 'tri_rounded', 'tri_cut'],
+  rectangle: ['rect_rounded', 'rect_open', 'rect_cut', 'quad_irregular', 'parallelogram'],
+  square:    ['sq_rounded', 'sq_open', 'sq_curved', 'sq_sheared'],
+  circle:    ['oval', 'oval_near', 'oval_thin', 'egg', 'semicircle', 'arc', 'dodecagon', 'squircle'],
+};
+Object.entries(NEAR_MISS_OF).forEach(([cat, keys]) => keys.forEach(k => { SHAPES[k].nearOf = cat; }));
+
+/* =====================================================================
+   3. SCENES — embedded figures and pictures. Each region is drawn AND
+   used for scoring, so the picture and the answer key always match.
+   Region: { id, cat, rect:[x,y,w,h] | circle:[cx,cy,r] | ellipse:[cx,cy,rx,ry] | poly:[[x,y],...], fill }
+   Photo scene: { img: 'stimuli/file.jpg', size: [w, h], regions: [...] }  (regions not drawn)
+   ===================================================================== */
+const SKY = (w, h) => `<rect width="${w}" height="${h}" fill="#e6f2fa"/>`;
+const wave = (y0, amp, w, h, fill) => { let d = `M0 ${y0} Q25 ${y0 - amp} 50 ${y0}`; for (let x = 100; x <= w; x += 50) d += ` T${x} ${y0}`; return `<path d="${d} V${h} H0 Z" fill="${fill}"/>`; };
+const ONE_FILL = '#d6dde6', TANGRAM_FILL = '#e8c26a';
+const at = (pts, cx, cy) => pts.map(([x, y]) => [Math.round(x - 50 + cx), Math.round(y - 50 + cy)]);
+
+const SCENES = {
+  house: {
+    size: [400, 400], background: SKY(400, 400) + wave(374, 8, 400, 400, '#a8d49a'),
+    regions: [
+      { id: 'sun',          cat: 'circle',    circle: [342, 62, 30],          fill: '#f7c948' },
+      { id: 'walls',        cat: 'square',    rect: [110, 190, 180, 180],     fill: '#f3e3b5' },
+      { id: 'roof',         cat: 'triangle',  poly: [[90, 190], [310, 190], [200, 70]], fill: '#d9675e' },
+      { id: 'door',         cat: 'rectangle', rect: [178, 290, 44, 80],       fill: '#a7744a' },
+      { id: 'round_window', cat: 'circle',    circle: [150, 245, 24],         fill: '#dff1fb' },
+      { id: 'sq_window',    cat: 'square',    rect: [228, 222, 46, 46],       fill: '#dff1fb' },
+    ],
+  },
+  boat: {
+    size: [400, 400], background: SKY(400, 400),
+    foreground: wave(338, 10, 400, 400, 'rgba(91,143,214,.85)'),
+    regions: [
+      { id: 'hull',      cat: 'trapezoid', poly: [[60, 280], [340, 280], [300, 340], [100, 340]], fill: '#a0694a' },
+      { id: 'porthole1', cat: 'circle',    circle: [150, 306, 11], fill: '#dff1fb' },
+      { id: 'porthole2', cat: 'circle',    circle: [250, 306, 11], fill: '#dff1fb' },
+      { id: 'mast',      cat: 'rectangle', rect: [196, 60, 8, 220], fill: '#6b4a33' },
+      { id: 'sail_left', cat: 'triangle',  poly: [[190, 92], [190, 266], [78, 266]], fill: '#ffffff' },
+      { id: 'sail_right',cat: 'triangle',  poly: [[210, 112], [210, 266], [332, 240]], fill: '#f4efe2' },
+      { id: 'flag',      cat: 'triangle',  poly: [[204, 62], [204, 84], [238, 73]], fill: '#e2665c' },
+    ],
+  },
+  overlap: { // line drawing: shapes overlap and one triangle sits inside the rectangle
+    size: [400, 320], background: '<rect width="400" height="320" fill="#ffffff"/>',
+    regions: [
+      { id: 'big_rect',  cat: 'rectangle', rect: [40, 120, 210, 160] },
+      { id: 'tri_big',   cat: 'triangle',  poly: [[180, 40], [360, 90], [220, 230]] },
+      { id: 'circle',    cat: 'circle',    circle: [300, 232, 60] },
+      { id: 'tri_inner', cat: 'triangle',  poly: [[70, 150], [150, 150], [110, 215]] },
+      { id: 'square',    cat: 'square',    rect: [122, 204, 56, 56] },
+      { id: 'tri_right', cat: 'triangle',  poly: [[20, 16], [20, 100], [124, 100]] },
+    ],
+  },
+  // ----- Medium: shapes abut and share edges, all one colour -----
+  rocket: {
+    size: [400, 400], background: SKY(400, 400),
+    regions: [
+      { id: 'body',     cat: 'rectangle', rect: [160, 120, 80, 180], fill: ONE_FILL },
+      { id: 'nose',     cat: 'triangle',  poly: [[160, 120], [240, 120], [200, 46]], fill: ONE_FILL },
+      { id: 'fin_left', cat: 'triangle',  poly: [[160, 226], [160, 300], [104, 300]], fill: ONE_FILL },
+      { id: 'fin_right',cat: 'triangle',  poly: [[240, 226], [240, 300], [296, 300]], fill: ONE_FILL },
+      { id: 'exhaust',  cat: 'trapezoid', poly: [[172, 300], [228, 300], [214, 346], [186, 346]], fill: ONE_FILL },
+      { id: 'window',   cat: 'circle',    circle: [200, 178, 22], fill: ONE_FILL },
+    ],
+  },
+  tangram: { // classic seven-piece tangram square; every piece has its own area
+    size: [400, 400], background: '<rect width="400" height="400" fill="#ffffff"/>',
+    regions: [
+      { id: 'big_tri1', cat: 'triangle', poly: [[40, 40], [360, 40], [200, 200]], fill: TANGRAM_FILL },
+      { id: 'big_tri2', cat: 'triangle', poly: [[40, 40], [200, 200], [40, 360]], fill: TANGRAM_FILL },
+      { id: 'mid_tri', cat: 'triangle', poly: [[360, 200], [360, 360], [200, 360]], fill: TANGRAM_FILL },
+      { id: 'small_tri1', cat: 'triangle', poly: [[200, 200], [280, 120], [280, 280]], fill: TANGRAM_FILL },
+      { id: 'small_tri2', cat: 'triangle', poly: [[40, 360], [120, 280], [200, 360]], fill: TANGRAM_FILL },
+      { id: 'square', cat: 'square', poly: [[200, 200], [280, 280], [200, 360], [120, 280]], fill: TANGRAM_FILL },
+      { id: 'parallelogram', cat: 'parallelogram', poly: [[360, 40], [360, 200], [280, 280], [280, 120]], fill: TANGRAM_FILL },
+    ],
+  },
+  // ----- Hard: target edges continue into other lines, or shapes form where outlines cross -----
+  lines: { // the triangle's sides run on into the box below, cutting off two corner triangles
+    size: [400, 320], background: '<rect width="400" height="320" fill="#ffffff"/>',
+    regions: [
+      { id: 'top_tri',    cat: 'triangle', poly: [[120, 140], [280, 140], [200, 40]] },
+      { id: 'corner_left',  cat: 'triangle', poly: [[60, 140], [120, 140], [60, 215]] },
+      { id: 'corner_right', cat: 'triangle', poly: [[340, 140], [280, 140], [340, 215]] },
+      { id: 'middle',     cat: 'hexagon',  poly: [[120, 140], [280, 140], [340, 215], [340, 280], [60, 280], [60, 215]] },
+      { id: 'circle',     cat: 'circle',   circle: [200, 140, 34] },
+    ],
+  },
+  cross: { // the centre square only exists where two rectangles cross
+    size: [400, 320], background: '<rect width="400" height="320" fill="#ffffff"/>',
+    regions: [
+      { id: 'bar_across', cat: 'rectangle', rect: [60, 120, 280, 80] },
+      { id: 'bar_down',   cat: 'rectangle', rect: [160, 30, 80, 260] },
+      { id: 'centre_sq',  cat: 'square',    rect: [160, 120, 80, 80] },
+      { id: 'small_sq',   cat: 'square',    rect: [60, 200, 56, 56] },
+      { id: 'strip',      cat: 'rectangle', rect: [240, 200, 100, 36] },
+    ],
+  },
+  street: {
+    size: [800, 500], background: SKY(800, 500) + wave(392, 10, 800, 500, '#b9c0c7'),
+    regions: [
+      { id: 'sun',    cat: 'circle',    circle: [90, 80, 40], fill: '#f7c948' },
+      { id: 'cloud',  cat: 'oval',      ellipse: [330, 90, 80, 32], fill: '#ffffff' },
+      { id: 'bus',    cat: 'rectangle', rect: [70, 200, 400, 150], fill: '#f2c14e' },
+      { id: 'win1',   cat: 'rectangle', rect: [95, 222, 70, 52], fill: '#dff1fb' },
+      { id: 'win2',   cat: 'rectangle', rect: [180, 222, 70, 52], fill: '#dff1fb' },
+      { id: 'win3',   cat: 'rectangle', rect: [265, 222, 70, 52], fill: '#dff1fb' },
+      { id: 'win4',   cat: 'rectangle', rect: [350, 222, 70, 52], fill: '#dff1fb' },
+      { id: 'door',   cat: 'rectangle', rect: [432, 225, 28, 115], fill: '#e0a93a' },
+      { id: 'wheel1', cat: 'circle',    circle: [160, 352, 36], fill: '#3a3f45' },
+      { id: 'wheel2', cat: 'circle',    circle: [390, 352, 36], fill: '#3a3f45' },
+      { id: 'pole1',  cat: 'rectangle', rect: [598, 236, 8, 156], fill: '#7d848c' },
+      { id: 'give_way', cat: 'triangle', poly: [[556, 160], [648, 160], [602, 240]], fill: '#f6f6f6' },
+      { id: 'pole2',  cat: 'rectangle', rect: [706, 246, 8, 146], fill: '#7d848c' },
+      { id: 'stop',   cat: 'octagon',   poly: at(ngon(8, 42, -67.5), 710, 210), fill: '#d9433b' },
+    ],
+  },
+  // kitchen: { img: 'stimuli/kitchen.jpg', size: [1600, 1200], regions: [ ...paste from the region editor... ] },
+};
+
+// Form B pictures: the same figures mirrored, flipped or turned a quarter, and recoloured,
+// so the two forms are matched in difficulty but don't look the same.
+function variant(scene, { mirror = false, flip = false, rotate = false, recolour = {} }) {
+  const [W, H] = scene.size;
+  if (rotate && W !== H) throw new Error('Quarter turns need a square picture');
+  const tp = ([x, y]) => { if (rotate) [x, y] = [W - y, x]; if (mirror) x = W - x; if (flip) y = H - y; return [x, y]; };
+  const regions = scene.regions.map(r => {
+    const o = { ...r, fill: recolour[r.fill] || r.fill };
+    if (r.rect) { const [x, y, w, h] = r.rect, p = tp([x, y]), q = tp([x + w, y + h]); o.rect = [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])]; }
+    if (r.circle) o.circle = [...tp(r.circle), r.circle[2]];
+    if (r.ellipse) o.ellipse = [...tp(r.ellipse), ...(rotate ? [r.ellipse[3], r.ellipse[2]] : [r.ellipse[2], r.ellipse[3]])];
+    if (r.poly) o.poly = r.poly.map(tp);
+    return o;
+  });
+  return { ...scene, regions };
+}
+Object.assign(SCENES, {
+  house_b:   variant(SCENES.house,   { mirror: true, recolour: { '#f3e3b5': '#d9ead0', '#d9675e': '#6b9be0', '#a7744a': '#8a6bb0' } }),
+  boat_b:    variant(SCENES.boat,    { mirror: true, recolour: { '#a0694a': '#4f7d9e', '#e2665c': '#f2c14e', '#f4efe2': '#fbe3d6' } }),
+  rocket_b:  variant(SCENES.rocket,  { rotate: true, recolour: { [ONE_FILL]: '#ecdcc4' } }),
+  tangram_b: variant(SCENES.tangram, { rotate: true, mirror: true, recolour: { [TANGRAM_FILL]: '#9fd3b0' } }),
+  overlap_b: variant(SCENES.overlap, { mirror: true, flip: true }),
+  lines_b:   variant(SCENES.lines,   { flip: true }),
+  cross_b:   variant(SCENES.cross,   { mirror: true, flip: true }),
+  street_b:  variant(SCENES.street,  { mirror: true, recolour: { '#f2c14e': '#e2665c', '#e0a93a': '#b8473e' } }),
+});
+
+/* =====================================================================
+   4. TASK ENGINE — no edits needed below for ordinary changes
+   ===================================================================== */
+const app = document.getElementById('app');
+const session = { info: {}, data: [], trialIndex: 0, started: null, endedEarly: false, storageKey: null };
+let relayout = null, uid = 0;
+
+['gesturestart', 'gesturechange', 'dblclick'].forEach(ev => document.addEventListener(ev, e => e.preventDefault()));
+document.addEventListener('touchmove', e => { if (!e.target.closest('input, textarea, select')) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('resize', () => relayout && relayout());
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const el = (tag, cls, html) => { const n = document.createElement(tag); if (cls) n.className = cls; if (html != null) n.innerHTML = html; return n; };
+const stripTags = s => String(s || '').replace(/<[^>]+>/g, '');
+const targetList = t => Array.isArray(t) ? t : [t];
+const ptsAttr = pts => pts.map(p => p.map(v => (+v).toFixed(1)).join(',')).join(' ');
+function shuffle(a) { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; }
+function newScreen() { relayout = null; app.innerHTML = ''; const s = el('div', 'screen'); app.append(s); return s; }
+function scriptBar(text) { return el('div', 'script', `<span class="say">Say:</span>${text || ''}`); }
+
+/* ---------- Items ---------- */
+function resolveItem(spec) {
+  const it = typeof spec === 'string' ? { s: spec } : { ...spec };
+  const b = SHAPES[it.s];
+  if (!b) throw new Error('Unknown shape: ' + it.s);
+  it.cat = it.cat || b.cat; it.baseKind = it.kind || b.kind;
+  it.label = it.id || [it.s, it.rot ? 'r' + it.rot : '', it.scale && it.scale !== 1 ? 's' + it.scale : '', it.fill || '', it.pattern || ''].filter(Boolean).join('_');
+  return it;
+}
+function resolveItems(list) {
+  const seen = {};
+  return list.map(sp => { const it = resolveItem(sp); seen[it.label] = (seen[it.label] || 0) + 1; if (seen[it.label] > 1) it.label += '#' + seen[it.label]; return it; });
+}
+function patternDef(id, kind, bg) {
+  const ink = 'rgba(34,38,43,.42)';
+  if (kind === 'stripes') return `<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="${bg}"/><rect width="4" height="10" fill="${ink}"/></pattern>`;
+  if (kind === 'dots') return `<pattern id="${id}" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="${bg}"/><circle cx="6" cy="6" r="2.6" fill="${ink}"/></pattern>`;
+  if (kind === 'waves') return `<pattern id="${id}" width="20" height="12" patternUnits="userSpaceOnUse"><rect width="20" height="12" fill="${bg}"/><path d="M0 6 Q5 1 10 6 T20 6" fill="none" stroke="${ink}" stroke-width="2.5"/></pattern>`;
+  throw new Error('Unknown pattern: ' + kind);
+}
+function geom(b, attrs) {
+  return b.poly ? `<${b.open ? 'polyline' : 'polygon'} points="${ptsAttr(b.poly)}" ${attrs}/>`
+    : b.ellipse ? `<ellipse cx="50" cy="50" rx="${b.ellipse[0]}" ry="${b.ellipse[1]}" ${attrs}/>`
+    : `<path d="${b.d}" ${attrs}/>`;
+}
+// opts.interactive adds a selection glow that hugs the shape and a hit area slightly larger than it.
+// opts.box places the shape inside a parent SVG; the box size then carries the item's scale.
+function itemSVG(it, opts = {}) {
+  const b = SHAPES[it.s], id = 'pat' + (++uid), color = COLORS[it.fill] || it.fill || 'none';
+  let defs = '', fill = b.open ? 'none' : color;
+  if (it.pattern && !b.open) { defs = patternDef(id, it.pattern, color === 'none' ? '#ffffff' : color); fill = `url(#${id})`; }
+  const o = STUDY.outline;
+  const visible = geom(b, `fill="${fill}" stroke="${o.stroke}" stroke-width="${o.strokeWidth}" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"`);
+  const halo = opts.interactive ? geom(b, 'class="halo" fill="none" stroke="#1f6fd1" stroke-opacity=".6" stroke-width="18" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"') : '';
+  const hit = opts.interactive ? geom(b, 'class="hit" fill="transparent" stroke="transparent" stroke-width="30" vector-effect="non-scaling-stroke" pointer-events="all"') : '';
+  const sc = opts.box ? 1 : (it.scale || 1);
+  const place = opts.box ? ` x="${opts.box.x.toFixed(1)}" y="${opts.box.y.toFixed(1)}" width="${opts.box.size.toFixed(1)}" height="${opts.box.size.toFixed(1)}" overflow="visible"` : '';
+  return `<svg viewBox="-6 -6 112 112"${place}${opts.interactive ? ' class="item"' : ''} aria-hidden="true"><defs>${defs}</defs><g transform="translate(50 50) rotate(${it.rot || 0}) scale(${sc}) translate(-50 -50)">${halo}${visible}${hit}</g></svg>`;
+}
+function card(it) { const c = el('div', 'card', itemSVG(it)); c.dataset.label = it.label; return c; }
+
+/* ---------- Scattered layout for select-all screens ---------- */
+const FIELD = [1000, 640]; // logical layout space, scaled to fit the screen, so a layout is identical on any iPad
+function hashSeed(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function scatter(items, rand) {
+  const [W, H] = FIELD, sc = items.map(it => it.scale || 1);
+  let S = Math.min(230, Math.sqrt(0.44 * W * H / sc.reduce((a, s) => a + s * s, 0)));
+  const bySize = items.map((_, i) => i).sort((a, b) => sc[b] - sc[a]);
+  for (let attempt = 0; attempt < 60; attempt++, S *= 0.96) {
+    const pos = []; let ok = true;
+    for (const i of bySize) {
+      const size = S * sc[i], r = 0.41 * size + 20; // shape radius plus room for the glow and a finger
+      let placed = null;
+      for (let k = 0; k < 800 && !placed; k++) {
+        const x = r + rand() * (W - 2 * r), y = r + rand() * (H - 2 * r);
+        if (pos.every(p => !p || Math.hypot(p.x - x, p.y - y) >= p.r + r)) placed = { x, y, r, size };
+      }
+      if (!placed) { ok = false; break; }
+      pos[i] = placed;
+    }
+    if (ok) return pos;
+  }
+  throw new Error('Could not fit the shapes on screen; use fewer items or smaller scales.');
+}
+
+/* ---------- Scene regions ---------- */
+function regionInside(r, x, y) {
+  if (r.rect) { const [a, b, w, h] = r.rect; return x >= a && x <= a + w && y >= b && y <= b + h; }
+  if (r.circle) { const [cx, cy, R] = r.circle; return (x - cx) ** 2 + (y - cy) ** 2 <= R * R; }
+  if (r.ellipse) { const [cx, cy, rx, ry] = r.ellipse; return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1; }
+  if (r.poly) { let inside = false; const p = r.poly; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside; } return inside; }
+  return false;
+}
+function regionArea(r) {
+  if (r.rect) return r.rect[2] * r.rect[3];
+  if (r.circle) return Math.PI * r.circle[2] ** 2;
+  if (r.ellipse) return Math.PI * r.ellipse[2] * r.ellipse[3];
+  const p = r.poly; let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += (p[j][0] + p[i][0]) * (p[j][1] - p[i][1]); return Math.abs(s / 2);
+}
+function regionCentre(r) {
+  if (r.rect) return [r.rect[0] + r.rect[2] / 2, r.rect[1] + r.rect[3] / 2];
+  if (r.circle || r.ellipse) return (r.circle || r.ellipse).slice(0, 2);
+  return [r.poly.reduce((s, p) => s + p[0], 0) / r.poly.length, r.poly.reduce((s, p) => s + p[1], 0) / r.poly.length];
+}
+function regionEl(r, attrs) {
+  if (r.rect) return `<rect x="${r.rect[0]}" y="${r.rect[1]}" width="${r.rect[2]}" height="${r.rect[3]}" ${attrs}/>`;
+  if (r.circle) return `<circle cx="${r.circle[0]}" cy="${r.circle[1]}" r="${r.circle[2]}" ${attrs}/>`;
+  if (r.ellipse) return `<ellipse cx="${r.ellipse[0]}" cy="${r.ellipse[1]}" rx="${r.ellipse[2]}" ry="${r.ellipse[3]}" ${attrs}/>`;
+  return `<polygon points="${ptsAttr(r.poly)}" ${attrs}/>`;
+}
+function sceneSVG(scene, showRegions) {
+  const [w, h] = scene.size;
+  let body = scene.background || '';
+  if (scene.img) body += `<image href="${scene.imgSrc || scene.img}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none"/>`;
+  else body += scene.regions.map(r => regionEl(r, `fill="${r.fill || 'none'}" stroke="${r.stroke || STUDY.outline.stroke}" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"`)).join('');
+  body += scene.foreground || '';
+  if (showRegions) {
+    body += scene.regions.map(r => regionEl(r, 'fill="rgba(31,111,209,.15)" stroke="#1f6fd1" stroke-width="2" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"')).join('');
+    body += scene.regions.map(r => { const [x, y] = regionCentre(r); return `<text x="${x}" y="${y}" font-size="${w / 45}" text-anchor="middle" fill="#0d3c7a" font-family="-apple-system, sans-serif">${r.id} (${r.cat})</text>`; }).join('');
+  }
+  return `<svg class="scene" viewBox="0 0 ${w} ${h}" xmlns="${SVGNS}">${body}<g class="marks"></g></svg>`;
+}
+function svgPoint(svg, e) { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); }
+function fitScene(svg, scene, heightFrac) { const [w, h] = scene.size, s = Math.min(window.innerWidth * 0.94 / w, window.innerHeight * heightFrac / h); svg.style.width = Math.floor(w * s) + 'px'; svg.style.height = Math.floor(h * s) + 'px'; }
+
+// A tap belongs to the smallest region it lands in (the window, not the wall around it).
+// That region is a target -> hit. Not a target, but inside a larger target (a circle drawn
+// over a triangle) -> 'ambiguous', logged separately. Inside no target -> false alarm.
+function classify(scene, x, y, isTarget) {
+  const hits = scene.regions.filter(r => regionInside(r, x, y)).sort((a, b) => regionArea(a) - regionArea(b));
+  const primary = hits[0], outer = hits.find(r => isTarget(r.cat));
+  return { target: primary && isTarget(primary.cat) ? primary.id : null, ambiguous: primary && !isTarget(primary.cat) && outer ? outer.id : null,
+    primary: primary ? primary.id : 'background', primaryCat: primary ? primary.cat : 'background', all: hits.map(r => r.id).join('+') };
+}
+
+/* ---------- Controls and recording ---------- */
+function holdButton(label, onDone, primary) {
+  const b = el('button', 'hold' + (primary ? ' primary' : ''), `<div class="fill"></div><span>${label}</span>`);
+  b.style.setProperty('--hold-ms', STUDY.holdMs + 'ms');
+  let timer = null, fired = false;
+  const cancel = () => { if (timer) clearTimeout(timer); timer = null; b.classList.remove('holding'); };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); if (fired) return;
+    b.classList.add('holding');
+    timer = setTimeout(() => { timer = null; b.classList.remove('holding'); fired = onDone() !== false; }, STUDY.holdMs);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, cancel));
+  return b;
+}
+function controls(endEarly, rightButtons) {
+  const c = el('div', 'controls');
+  c.append(holdButton('Hold to end session', endEarly));
+  const r = el('div', 'right'); rightButtons.forEach(b => r.append(b)); c.append(r);
+  return c;
+}
+function onsetClock() { // timing starts on the first frame the stimuli are painted
+  const clock = { t0: null };
+  requestAnimationFrame(() => requestAnimationFrame(() => { clock.t0 = performance.now(); }));
+  return clock;
+}
+function record(row) {
+  session.data.push({
+    study: STUDY.name, task_version: STUDY.version, participant_id: session.info.id, age: session.info.age, session_note: session.info.note,
+    test_phase: session.info.phase, form: session.form, form_order: session.formOrder, form_assignment: session.formAssignment,
+    session_start: session.started, trial_index: ++session.trialIndex, timestamp: new Date().toISOString(),
+    screen_w: window.innerWidth, screen_h: window.innerHeight, ...row,
+  });
+  try { localStorage.setItem(session.storageKey, JSON.stringify({ info: session.info, data: session.data })); } catch (e) { /* data still in memory */ }
+}
+const isFormMap = v => v && typeof v === 'object' && !Array.isArray(v) && ('A' in v || 'B' in v);
+const forForm = (obj, keys) => { const o = { ...obj }; keys.forEach(k => { if (isFormMap(o[k])) o[k] = o[k][session.form]; }); return o; };
+const baseRow = (trial, block, type) => ({ block: block.id, practice: block.practice || trial.practice ? 1 : 0, trial_id: trial.id, trial_type: type, script: stripTags(trial.script) });
+
+/* ---------- Trial: naming (adult records the spoken answer) ---------- */
+function runNaming(trial, block) {
+  return new Promise(resolve => {
+    const it = resolveItem(trial.item), answer = trial.answer || it.cat;
+    const scr = newScreen();
+    trial.script = trial.script || 'What shape is this?';
+    scr.append(scriptBar(trial.script));
+    const stage = el('div', 'stage'); scr.append(stage);
+    const c = card(it); stage.append(c);
+    const rowMain = el('div', 'resp-row'), rowMinor = el('div', 'resp-row');
+    stage.append(el('div', 'small', 'Tap the word the child says, then hold Confirm.'), rowMain, rowMinor);
+    relayout = () => { const s = Math.floor(Math.min(window.innerHeight * 0.42, window.innerWidth * 0.5, 340)); c.style.width = c.style.height = s + 'px'; };
+    relayout();
+
+    const clock = onsetClock(), btns = [], log = [];
+    let choice = null, choiceT = null, changes = 0, done = false;
+    const mk = (label, minor) => {
+      const b = el('button', 'resp' + (minor ? ' minor' : ''), label);
+      b.addEventListener('click', () => {
+        if (done || clock.t0 === null) return;
+        choiceT = Math.round(performance.now() - clock.t0);
+        if (choice !== null && choice !== label) changes++;
+        choice = label; log.push(`${label}@${choiceT}`);
+        btns.forEach(x => x.classList.toggle('on', x === b));
+      });
+      btns.push(b); return b;
+    };
+    STUDY.naming.labels.forEach(l => rowMain.append(mk(l)));
+    STUDY.naming.extra.forEach(l => rowMinor.append(mk(l, true)));
+
+    const finish = extra => {
+      if (done) return; done = true;
+      record({ ...baseRow(trial, block, 'naming'), item: it.label, item_category: it.cat, correct_answer: answer,
+        response: choice ?? '', correct: choice === null ? '' : (choice === answer ? 1 : 0), response_changes: changes,
+        response_log: log.join('|'), response_ms: choiceT ?? '', total_ms: Math.round(performance.now() - clock.t0), skipped: 0, ...extra });
+      resolve();
+    };
+    scr.append(controls(
+      () => { session.endedEarly = true; finish({ skipped: 1, ended_session: 1 }); },
+      [holdButton('Hold to skip', () => finish({ skipped: 1 })), holdButton('Hold to confirm', () => choice === null ? false : finish({}), true)]
+    ));
+  });
+}
+
+/* ---------- Trial: select all (tap a shape to toggle, adult ends trial) ---------- */
+function runSelectAll(trial, block) {
+  return new Promise(resolve => {
+    const items = resolveItems(trial.items);
+    const isTarget = it => targetList(trial.target).includes(it.cat);
+    const seed = STUDY.layout.fixed ? hashSeed(`${STUDY.layout.seed}:${trial.id}:${session.form}`) : Math.floor(Math.random() * 2 ** 32);
+    const pos = scatter(items, mulberry32(seed));
+    const scr = newScreen(); scr.append(scriptBar(trial.script));
+    const stage = el('div', 'stage'); scr.append(stage);
+    stage.innerHTML = `<svg class="scene" viewBox="0 0 ${FIELD[0]} ${FIELD[1]}" xmlns="${SVGNS}">` +
+      items.map((it, i) => itemSVG(it, { interactive: true, box: { x: pos[i].x - pos[i].size / 2, y: pos[i].y - pos[i].size / 2, size: pos[i].size } })).join('') + '</svg>';
+    const field = stage.querySelector('svg');
+    relayout = () => fitScene(field, { size: FIELD }, 0.76);
+    relayout();
+
+    const clock = onsetClock(), selected = new Set(), log = [];
+    let firstTap = null, done = false;
+    [...field.querySelectorAll('svg.item')].forEach((node, i) => node.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (done || clock.t0 === null) return;
+      const t = Math.round(performance.now() - clock.t0), k = items[i].label;
+      if (firstTap === null) firstTap = t;
+      const on = !selected.has(k);
+      on ? selected.add(k) : selected.delete(k);
+      node.classList.toggle('sel', on);
+      log.push(`${k}${on ? '+' : '-'}@${t}`);
+    }));
+
+    const finish = extra => {
+      if (done) return; done = true;
+      const n = { H: 0, M: 0, FA: 0, CR: 0 }, sel = { typical: 0, atypical: 0, nearmiss: 0, other: 0 }, tot = { typical: 0, atypical: 0, nearmiss: 0, other: 0 };
+      const results = items.map(it => {
+        const tgt = isTarget(it), s = selected.has(it.label);
+        const kind = tgt ? (it.baseKind === 'typical' ? 'typical' : 'atypical') : (it.nm || targetList(trial.target).includes(SHAPES[it.s].nearOf) ? 'nearmiss' : 'other');
+        const code = tgt ? (s ? 'H' : 'M') : (s ? 'FA' : 'CR');
+        n[code]++; tot[kind]++; if (s) sel[kind]++;
+        return `${it.label}=${code}:${kind}`;
+      });
+      record({ ...baseRow(trial, block, 'select_all'), target_rule: targetList(trial.target).join('|'), layout_seed: seed,
+        item_positions: items.map((it, i) => `${it.label}@${Math.round(pos[i].x)},${Math.round(pos[i].y)},${Math.round(pos[i].size)}`).join('|'),
+        response: [...selected].join('|'), n_targets: n.H + n.M, hits: n.H, misses: n.M, false_alarms: n.FA, correct_rejections: n.CR,
+        typical_selected: sel.typical, typical_total: tot.typical, atypical_selected: sel.atypical, atypical_total: tot.atypical,
+        nearmiss_selected: sel.nearmiss, nearmiss_total: tot.nearmiss, other_selected: sel.other, other_total: tot.other,
+        item_results: results.join('|'), tap_log: log.join('|'), first_tap_ms: firstTap ?? '', total_ms: Math.round(performance.now() - clock.t0), skipped: 0, ...extra });
+      resolve();
+    };
+    scr.append(controls(() => { session.endedEarly = true; finish({ ended_session: 1 }); }, [holdButton('Hold when child is done', () => finish({}), true)]));
+  });
+}
+
+/* ---------- Trial: find shapes in a scene or embedded figure ---------- */
+function runScene(trial, block) {
+  return new Promise(resolve => {
+    const scene = SCENES[trial.scene];
+    if (!scene) throw new Error('Unknown scene: ' + trial.scene);
+    const [W, H] = scene.size, markR = W * 0.035;
+    const isTarget = cat => targetList(trial.target).includes(cat);
+    const scr = newScreen(); scr.append(scriptBar(trial.script));
+    const stage = el('div', 'stage'); scr.append(stage);
+    stage.innerHTML = sceneSVG(scene, false);
+    const svg = stage.querySelector('svg'), marks = svg.querySelector('.marks');
+    relayout = () => fitScene(svg, scene, 0.74);
+    relayout();
+
+    const clock = onsetClock(), markers = [], log = [];
+    let firstTap = null, done = false;
+    svg.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (done || clock.t0 === null) return;
+      const t = Math.round(performance.now() - clock.t0), p = svgPoint(svg, e), x = Math.round(p.x), y = Math.round(p.y);
+      if (x < 0 || y < 0 || x > W || y > H) return;
+      if (firstTap === null) firstTap = t;
+      const near = markers.findIndex(m => Math.hypot(m.x - x, m.y - y) <= markR * 1.2);
+      if (near >= 0) { const m = markers.splice(near, 1)[0]; m.node.remove(); log.push(`-(${m.x},${m.y})@${t}`); return; }
+      const cl = classify(scene, x, y, isTarget);
+      const node = document.createElementNS(SVGNS, 'circle');
+      node.setAttribute('cx', x); node.setAttribute('cy', y); node.setAttribute('r', markR); node.setAttribute('class', 'mark');
+      marks.append(node);
+      markers.push({ x, y, t, node, ...cl });
+      log.push(`+(${x},${y})${cl.all || 'background'}@${t}`);
+    });
+
+    const finish = extra => {
+      if (done) return; done = true;
+      const targets = scene.regions.filter(r => isTarget(r.cat)).map(r => r.id);
+      const found = new Set(), fa = [], amb = []; let dups = 0;
+      markers.forEach(m => {
+        if (m.target) { if (found.has(m.target)) dups++; else found.add(m.target); }
+        else if (m.ambiguous) amb.push(`${m.primary}:${m.primaryCat}>in>${m.ambiguous}`);
+        else fa.push(m.primary === 'background' ? 'background' : `${m.primary}:${m.primaryCat}`);
+      });
+      record({ ...baseRow(trial, block, 'find_in_scene'), level: trial.level || '', scene: trial.scene, target_rule: targetList(trial.target).join('|'),
+        n_targets: targets.length, hits: found.size, misses: targets.length - found.size, false_alarms: fa.length,
+        found: [...found].join('|'), missed: targets.filter(id => !found.has(id)).join('|'), false_alarm_regions: fa.join('|'), ambiguous_taps: amb.length, ambiguous_detail: amb.join('|'), duplicate_taps: dups,
+        final_marks: markers.map(m => `(${m.x},${m.y})${m.target || m.primary}`).join('|'), tap_log: log.join('|'),
+        first_tap_ms: firstTap ?? '', total_ms: Math.round(performance.now() - clock.t0), skipped: 0, ...extra });
+      resolve();
+    };
+    scr.append(controls(() => { session.endedEarly = true; finish({ ended_session: 1 }); }, [holdButton('Hold when child is done', () => finish({}), true)]));
+  });
+}
+
+/* ---------- Trial: pick images (art recognition: touch all the ones you saw) ---------- */
+function optionCard(o) {
+  const c = el('div', 'card art');
+  if (o.img) { const im = new Image(); im.alt = ''; im.draggable = false; im.src = o.img; c.append(im); c._img = im; }
+  else c.innerHTML = itemSVG(resolveItem(o.shape));
+  return c;
+}
+function runPickImages(trial, block) {
+  return new Promise(async resolve => {
+    const items = shuffle(trial.items);
+    const scr = newScreen(); scr.append(scriptBar(trial.script));
+    const stage = el('div', 'stage'); scr.append(stage);
+    const grid = el('div', 'grid'); stage.append(grid);
+    const cards = items.map(optionCard); cards.forEach(c => grid.append(c));
+    const cols = trial.cols || 2, rows = Math.ceil(items.length / cols);
+    relayout = () => {
+      const gap = Math.round(Math.min(window.innerWidth, window.innerHeight) * 0.025);
+      const w = Math.floor(Math.min((window.innerWidth * 0.94 - gap * (cols - 1)) / cols, 520));
+      const h = Math.floor(Math.min((window.innerHeight * 0.72 - gap * (rows - 1)) / rows, w));
+      cards.forEach(c => { c.style.width = w + 'px'; c.style.height = h + 'px'; });
+      grid.style.gridTemplateColumns = `repeat(${cols}, auto)`; grid.style.gap = gap + 'px';
+    };
+    relayout();
+
+    const selected = new Set(), log = [];
+    let firstTap = null, done = false, clock = { t0: null };
+    const finish = extra => {
+      if (done) return; done = true;
+      const n = { H: 0, M: 0, FA: 0, CR: 0 };
+      const results = items.map(o => { const s = selected.has(o.id), code = o.seen ? (s ? 'H' : 'M') : (s ? 'FA' : 'CR'); n[code]++; return `${o.id}=${code}`; });
+      record({ ...baseRow(trial, block, 'recognition'), options_order: items.map(o => o.id).join('|'),
+        seen_items: items.filter(o => o.seen).map(o => o.id).join('|'), new_items: items.filter(o => !o.seen).map(o => o.id).join('|'),
+        response: [...selected].join('|'), n_targets: n.H + n.M, hits: n.H, misses: n.M, false_alarms: n.FA, correct_rejections: n.CR,
+        item_results: results.join('|'), tap_log: log.join('|'), first_tap_ms: firstTap ?? '',
+        total_ms: clock.t0 === null ? '' : Math.round(performance.now() - clock.t0), skipped: 0, ...extra });
+      resolve();
+    };
+    scr.append(controls(() => { session.endedEarly = true; finish({ ended_session: 1 }); }, [holdButton('Hold when child is done', () => finish({}), true)]));
+
+    // Timing starts once every picture has loaded, so none appears late
+    const missing = [];
+    await Promise.all(cards.filter(c => c._img).map(c => c._img.decode().catch(() => missing.push(c._img.getAttribute('src')))));
+    if (missing.length) stage.prepend(el('div', 'error', `Picture not found: ${missing.join(', ')}. Check the stimuli folder.`));
+    clock = onsetClock();
+    cards.forEach((c, i) => c.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      if (done || clock.t0 === null) return;
+      const t = Math.round(performance.now() - clock.t0), id = items[i].id;
+      if (firstTap === null) firstTap = t;
+      const on = !selected.has(id);
+      on ? selected.add(id) : selected.delete(id);
+      c.classList.toggle('selected', on); c.classList.add('press'); setTimeout(() => c.classList.remove('press'), 120);
+      log.push(`${id}${on ? '+' : '-'}@${t}`);
+    }));
+  });
+}
+
+/* ---------- Instruction screen (adult reads aloud) ---------- */
+function showInstructions(block) {
+  return new Promise(resolve => {
+    const scr = newScreen(), p = el('div', 'panel');
+    p.append(el('div', 'readaloud-label', 'Read aloud'), el('div', 'readaloud', block.instructions));
+    if (block.demo) { const d = el('div', 'demo'); resolveItems(block.demo).forEach(it => d.append(card(it))); p.append(d); }
+    const stage = el('div', 'stage'); stage.append(p); scr.append(stage);
+    scr.append(controls(() => { session.endedEarly = true; resolve(); }, [holdButton('Hold to begin', resolve, true)]));
+  });
+}
+
+/* ---------- Data export ---------- */
+function toCSV(rows) {
+  const cols = []; rows.forEach(r => Object.keys(r).forEach(k => { if (!cols.includes(k)) cols.push(k); }));
+  const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
+}
+function download(name, text, mime) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = el('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function shareButton(name, text, mime, label) {
+  try {
+    const f = new File([text], name, { type: mime });
+    if (!navigator.canShare || !navigator.canShare({ files: [f] })) return null;
+    const b = el('button', 'btn quiet', label || 'Share or save…');
+    b.onclick = () => navigator.share({ files: [f] }).catch(() => {});
+    return b;
+  } catch (e) { return null; }
+}
+function savedSessions() {
+  const out = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(STUDY.name + ':')) out.push(JSON.parse(localStorage.getItem(k))); } } catch (e) { }
+  return out;
+}
+
+/* ---------- Setup screen ---------- */
+// Counterbalancing: a scrambled code made from the participant ID picks the form order, like a
+// coin flip per child, but always the same answer for the same ID on any iPad. So post-test
+// automatically gets the other form with nothing stored between sessions.
+function assignForm(id, phase, override) {
+  const order = hashSeed(`${STUDY.formAssignment.seed}:${id.trim().toUpperCase()}`) % 2 === 0 ? 'A-B' : 'B-A';
+  if (override === 'A' || override === 'B') return { form: override, order: 'manual', method: 'manual' };
+  return { form: phase === 'pre' ? order[0] : order[2], order, method: 'auto' };
+}
+function showSetup() {
+  const scr = newScreen(), p = el('div', 'panel');
+  p.innerHTML = `
+    <h1>Shape assessment</h1><div class="small" style="margin-bottom:10px">Version ${STUDY.version}</div>
+    <p>Enter the child’s details, then start. Your controls sit at the bottom of each screen and only respond to a press-and-hold.</p>
+    <div class="field"><label for="pid">Participant ID</label><input id="pid" autocomplete="off" autocapitalize="characters"></div>
+    <div class="field"><label for="age">Age (e.g. 4;6)</label><input id="age" autocomplete="off"></div>
+    <div class="field"><label for="note">Session note (optional)</label><input id="note" autocomplete="off"></div>
+    <div class="field"><label>Test phase</label><div class="row" id="phase">
+      <button class="btn quiet sm" data-phase="pre">Pre-test</button><button class="btn quiet sm" data-phase="post">Post-test</button></div></div>
+    <div class="field"><label for="formsel">Form</label>
+      <select id="formsel" style="font:inherit;font-size:17px;padding:10px;border-radius:10px;border:1px solid var(--line);background:#fff">
+        <option value="auto">Assign from participant ID (recommended)</option><option value="A">Force form A</option><option value="B">Force form B</option></select>
+      <div class="small" id="forminfo" style="min-height:1.3em"></div></div>
+    <div class="error" id="err"></div>
+    <div class="row"><button class="btn" id="go">Start session</button><button class="btn quiet" id="edit">Scene region editor</button></div>`;
+  const saved = savedSessions();
+  if (saved.length) {
+    const s = el('div', 'row'); s.style.marginTop = '20px';
+    s.append(el('span', 'small', `${saved.length} session${saved.length > 1 ? 's' : ''} saved on this iPad.`));
+    const b = el('button', 'btn quiet sm', 'Export all saved data');
+    const allCSV = toCSV(saved.flatMap(x => x.data)), allName = `${STUDY.name}_all_sessions.csv`;
+    b.onclick = () => download(allName, allCSV, 'text/csv');
+    s.append(b);
+    const sh = shareButton(allName, allCSV, 'text/csv', 'Share…'); if (sh) { sh.classList.add('sm'); s.append(sh); }
+    p.append(s);
+  }
+  const stage = el('div', 'stage'); stage.append(p); scr.append(stage);
+  p.querySelector('#edit').onclick = showEditor;
+  let phase = null;
+  const info = p.querySelector('#forminfo'), formSel = p.querySelector('#formsel'), pidIn = p.querySelector('#pid');
+  const update = () => {
+    const id = pidIn.value.trim();
+    if (!id || !phase) { info.textContent = 'Enter the ID and choose the phase to see which form this child gets.'; return; }
+    const a = assignForm(id, phase, formSel.value);
+    const prior = saved.filter(x => x.info && x.info.id === id && x.info.phase === phase).length;
+    info.innerHTML = `This session: <b>form ${a.form}</b> (${phase === 'pre' ? 'pre-test' : 'post-test'}). ` +
+      (a.method === 'auto' ? `This child’s order is ${a.order.replace('-', ' then ')}. Note it on the session log.` : 'Form chosen by hand.') +
+      (prior ? ` <b>This ID already has a ${phase}-test saved on this iPad.</b>` : '');
+  };
+  p.querySelectorAll('#phase button').forEach(b => b.onclick = () => {
+    phase = b.dataset.phase;
+    p.querySelectorAll('#phase button').forEach(x => { x.className = 'btn sm' + (x === b ? '' : ' quiet'); });
+    update();
+  });
+  pidIn.addEventListener('input', update); formSel.onchange = update; update();
+  p.querySelector('#go').onclick = () => {
+    const id = p.querySelector('#pid').value.trim();
+    if (!id) { p.querySelector('#err').textContent = 'Enter a participant ID to start.'; return; }
+    if (!phase) { p.querySelector('#err').textContent = 'Choose pre-test or post-test to start.'; return; }
+    const a = assignForm(id, phase, formSel.value);
+    session.form = a.form; session.formOrder = a.order; session.formAssignment = a.method;
+    session.info = { id, age: p.querySelector('#age').value.trim(), note: p.querySelector('#note').value.trim(), phase };
+    session.data = []; session.trialIndex = 0; session.endedEarly = false;
+    session.started = new Date().toISOString();
+    session.storageKey = `${STUDY.name}:${id}:${phase}:${session.started}`;
+    const de = document.documentElement;
+    try { (de.requestFullscreen || de.webkitRequestFullscreen)?.call(de); } catch (e) { }
+    runSession();
+  };
+}
+
+/* ---------- Session flow ---------- */
+async function runSession() {
+  const runners = { naming: runNaming, selectAll: runSelectAll, findInScene: runScene, pickImages: runPickImages };
+  for (const block of STUDY.blocks) {
+    if (session.endedEarly) break;
+    if (block.phases && !block.phases.includes(session.info.phase)) continue;
+    const trials = block.shuffle ? [...block.trials.filter(t => t.practice), ...shuffle(block.trials.filter(t => !t.practice))] : block.trials;
+    await showInstructions(forForm(block, ['demo', 'instructions']));
+    for (const trial of trials) {
+      if (session.endedEarly) break;
+      await runners[trial.type](forForm(trial, ['item', 'items', 'scene', 'script', 'target']), block);
+    }
+  }
+  showEnd();
+}
+const fileStem = () => `${STUDY.name}_${session.info.id}_${session.info.phase}_form${session.form}`;
+function showEnd() {
+  const csv = toCSV(session.data);
+  if (window.jatos && jatos.submitResultData) jatos.submitResultData(csv); // only when hosted on JATOS
+  const scr = newScreen(), stage = el('div', 'stage'); scr.append(stage);
+  stage.append(el('div', 'done-child', 'All done! 🌟'));
+  const named = session.data.filter(r => r.trial_type === 'naming' && !r.skipped);
+  const p = el('div', 'panel');
+  p.innerHTML = `<p>${session.data.length} trials recorded for <b>${session.info.id}</b> (${session.info.phase}-test, form ${session.form})${named.length ? `; ${named.filter(r => r.correct === 1).length} of ${named.length} shapes named correctly` : ''}${session.endedEarly ? ' (session ended early)' : ''}. Data is also saved on this iPad.</p>`;
+  const row = el('div', 'row');
+  const b1 = el('button', 'btn', 'Download CSV'); b1.onclick = () => download(`${fileStem()}.csv`, csv, 'text/csv');
+  const b2 = el('button', 'btn quiet', 'Download JSON'); b2.onclick = () => download(`${fileStem()}.json`, JSON.stringify(session.data, null, 2), 'application/json');
+  row.append(b1, b2);
+  const sh = shareButton(`${fileStem()}.csv`, csv, 'text/csv'); if (sh) row.append(sh);
+  p.append(row); stage.append(p);
+  const c = el('div', 'controls'); c.append(el('span'), holdButton('Hold for next participant', showSetup, true)); scr.append(c);
+}
+
+/* ---------- Scene region editor (for photos and checking answer keys) ---------- */
+function showEditor() {
+  const scr = newScreen(), bar = el('div', 'editbar');
+  const sel = el('select'); Object.keys(SCENES).forEach(k => { const o = el('option', null, k); o.value = k; sel.append(o); });
+  const fileLbl = el('label', 'btn quiet sm', 'Use a photo…'), file = el('input');
+  file.type = 'file'; file.accept = 'image/*'; file.style.display = 'none'; fileLbl.append(file);
+  const undo = el('button', 'btn quiet sm', 'Undo point'), fin = el('button', 'btn quiet sm', 'Finish region');
+  const code = el('button', 'btn sm', 'Show code'), back = el('button', 'btn quiet sm', 'Back');
+  bar.append(sel, fileLbl, undo, fin, code, back);
+  const help = el('div', 'small', 'Dashed blue areas are the regions used for scoring. To add one, tap around the edge of a shape, then press Finish region.');
+  help.style.padding = '8px 16px 0';
+  const stage = el('div', 'stage'); scr.append(bar, help, stage);
+  let scene, name, current = [], added = [];
+
+  const draw = () => {
+    stage.innerHTML = sceneSVG({ ...scene, regions: [...scene.regions, ...added] }, true);
+    const svg = stage.querySelector('svg'), [W] = scene.size;
+    fitScene(svg, scene, 0.66);
+    if (current.length) svg.querySelector('.marks').innerHTML =
+      `<polyline points="${ptsAttr(current)}" fill="rgba(226,102,92,.15)" stroke="#e2665c" stroke-width="3" vector-effect="non-scaling-stroke"/>` +
+      current.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${W * 0.008}" fill="#e2665c"/>`).join('');
+    svg.addEventListener('pointerdown', e => { e.preventDefault(); const p = svgPoint(svg, e); current.push([Math.round(p.x), Math.round(p.y)]); draw(); });
+  };
+  const load = (n, sc) => { name = n; scene = sc; current = []; added = []; draw(); };
+  relayout = () => scene && draw();
+
+  sel.onchange = () => load(sel.value, SCENES[sel.value]);
+  file.onchange = () => {
+    const f = file.files[0]; if (!f) return;
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => load(f.name.replace(/\.[^.]+$/, ''), { img: 'stimuli/' + f.name, imgSrc: url, size: [img.naturalWidth, img.naturalHeight], regions: [] });
+    img.src = url;
+  };
+  undo.onclick = () => { current.pop(); draw(); };
+  fin.onclick = () => {
+    if (current.length < 3) { alert('Tap at least 3 points around the shape first.'); return; }
+    const cat = prompt('What shape is this region? (e.g. triangle, rectangle, square, circle, oval)');
+    if (!cat) return;
+    const id = prompt('Short name for this region', `${cat.trim()}${added.length + 1}`) || `${cat.trim()}${added.length + 1}`;
+    added.push({ id: id.trim(), cat: cat.trim().toLowerCase(), poly: current }); current = []; draw();
+  };
+  code.onclick = () => {
+    const regions = [...scene.regions, ...added].map(r => { const c = { ...r }; return '    ' + JSON.stringify(c); }).join(',\n');
+    const text = scene.img
+      ? `  ${name}: {\n    img: '${scene.img}', size: [${scene.size}],\n    regions: [\n${regions.replace(/^ {4}/gm, '      ')}\n    ],\n  },`
+      : `regions: [\n${regions}\n],`;
+    const p = el('div', 'panel');
+    p.append(el('p', null, scene.img ? 'Paste this into SCENES in the file, and put the photo in a folder called stimuli next to it.' : `Replace the regions list of “${name}” in SCENES with this.`));
+    const ta = el('textarea', 'code'); ta.value = text; p.append(ta);
+    const row = el('div', 'row'); row.style.marginTop = '12px';
+    const copy = el('button', 'btn sm', 'Copy'); copy.onclick = () => { ta.select(); try { navigator.clipboard.writeText(text); copy.textContent = 'Copied'; } catch (e) { document.execCommand('copy'); } };
+    const close = el('button', 'btn quiet sm', 'Close'); close.onclick = draw;
+    row.append(copy, close); p.append(row);
+    stage.innerHTML = ''; stage.append(p);
+  };
+  back.onclick = showSetup;
+  load(Object.keys(SCENES)[0], SCENES[Object.keys(SCENES)[0]]);
+}
+
+// Offline support: when served from a website, keep a copy on the iPad so it runs without internet.
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+showSetup();
+</script>
+</body>
+</html>

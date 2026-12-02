@@ -101,7 +101,7 @@ const COLORS = { yellow: '#f2c14e', blue: '#6b9be0', red: '#e2665c', green: '#68
 
 const STUDY = {
   name: 'shape-perception-v2',
-  version: '2026-12-02a',  // change whenever you edit the task; shown on the setup screen and saved with every trial
+  version: '2026-12-02b',  // change whenever you edit the task; shown on the setup screen and saved with every trial
   outline: { stroke: '#22262b', strokeWidth: 4 },  // outline thickness in screen pixels, same at every size
   holdMs: 700,                                     // how long the adult holds a control button
   // Select-all screens scatter shapes over the screen. fixed: true gives every child the
@@ -989,8 +989,9 @@ function showSetup() {
     session.data = []; session.trialIndex = 0; session.endedEarly = false;
     session.started = new Date().toISOString();
     session.storageKey = `${STUDY.name}:${id}:${phase}:${session.started}`;
-    const de = document.documentElement;
-    try { (de.requestFullscreen || de.webkitRequestFullscreen)?.call(de); } catch (e) { }
+    // No browser full-screen request: on iPad, Safari's full-screen mode shows repeated
+    // "typing in full screen" security warnings. Opening the task from the Home Screen icon
+    // already hides Safari's address bar and buttons.
     runSession();
   };
 }
